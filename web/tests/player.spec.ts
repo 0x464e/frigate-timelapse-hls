@@ -1165,36 +1165,120 @@ test("portrait landing text and Resume fit inside and center on the poster", asy
   expect(media.some((url) => /\.(m3u8|ts)(?:\?|$)/.test(url))).toBe(false);
 });
 
-test("paused mobile landscape can hide and restore the whole interface", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "Mobile-only controls");
-  await page.setViewportSize({ width: 851, height: 393 });
-  await fixture(page);
-  await page.goto("/");
-  await page
-    .getByRole("button", { name: "Play timelapse", exact: true })
-    .click();
-  await expect
-    .poll(async () => (await videoState(page)).time)
-    .toBeGreaterThan(0);
-  await revealMobileControls(page);
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
-  await revealMobileControls(page);
-  await expect(page.locator(".player-bottom")).toHaveCSS("opacity", "0");
-  await expect(page.locator(".watch-nav")).toHaveCSS("opacity", "0");
-  await expect(page.locator(".center-play")).toHaveAttribute(
-    "aria-hidden",
-    "true",
-  );
-  expect((await videoState(page)).paused).toBe(true);
-  await revealMobileControls(page);
-  await expect(page.locator(".player-bottom")).toHaveCSS("opacity", "1");
-  await expect(
-    page.getByRole("button", { name: "Play", exact: true }),
-  ).toBeVisible();
-});
+for (const fullscreen of [false, true]) {
+  test(`mobile landscape taps toggle both controls ${fullscreen ? "in fullscreen" : "inline"}`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "Mobile-only controls");
+    await page.setViewportSize({ width: 851, height: 393 });
+    await fixture(page);
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: "Play timelapse", exact: true })
+      .tap();
+    const player = page.locator(".player-shell");
+    await expect(player).toHaveClass(/controls-hidden/, { timeout: 500 });
+    await expect
+      .poll(async () => (await videoState(page)).time)
+      .toBeGreaterThan(0);
+    const center = page.locator(".center-play");
+    await expect(player).toHaveClass(/controls-hidden/);
+    if (fullscreen) {
+      await revealMobileControls(page);
+      await page.getByRole("button", { name: "Enter fullscreen" }).tap();
+      await expect(page.locator(".player-shell:fullscreen")).toHaveCount(1);
+      await expect(player).toHaveClass(/controls-hidden/);
+    }
+    await revealMobileControls(page);
+    await expect(player).not.toHaveClass(/controls-hidden/);
+    await expect(center).toHaveAttribute("aria-hidden", "false");
+    await revealMobileControls(page);
+    // A tap must hide the controls before the playback idle timer fires.
+    await expect(player).toHaveClass(/controls-hidden/, { timeout: 800 });
+    await expect(center).toHaveAttribute("aria-hidden", "true");
+    expect((await videoState(page)).paused).toBe(false);
+
+    await revealMobileControls(page);
+    await page.getByRole("button", { name: "Pause", exact: true }).tap();
+    await expect.poll(async () => (await videoState(page)).paused).toBe(true);
+    await revealMobileControls(page);
+    await expect(page.locator(".player-bottom")).toHaveCSS("opacity", "0");
+    await expect(page.locator(".watch-nav")).toHaveCSS("opacity", "0");
+    await expect(center).toHaveAttribute("aria-hidden", "true");
+    await revealMobileControls(page);
+    await expect(page.locator(".player-bottom")).toHaveCSS("opacity", "1");
+    await expect(center).toHaveAttribute("aria-hidden", "false");
+    expect((await videoState(page)).paused).toBe(true);
+  });
+}
+
+for (const state of ["playing", "paused visible", "paused hidden"]) {
+  test(`mobile layout changes respect transport visibility when ${state}`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "Mobile-only controls");
+    const portrait = { width: 393, height: 851 };
+    const landscape = { width: 851, height: 393 };
+    await page.setViewportSize(portrait);
+    await fixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Play timelapse" }).tap();
+    await expect
+      .poll(async () => (await videoState(page)).time)
+      .toBeGreaterThan(0);
+    await revealMobileControls(page);
+    if (state !== "playing") {
+      await page.getByRole("button", { name: "Pause", exact: true }).tap();
+      await expect.poll(async () => (await videoState(page)).paused).toBe(true);
+      if (state === "paused hidden") await revealMobileControls(page);
+    }
+
+    const player = page.locator(".player-shell");
+    const center = page.locator(".center-play");
+    const keepVisible = state === "paused visible";
+    const expectOverlay = async () => {
+      const chrome = expect(player);
+      if (keepVisible) await chrome.not.toHaveClass(/controls-hidden/);
+      else await chrome.toHaveClass(/controls-hidden/, { timeout: 800 });
+      await expect(center).toHaveAttribute("aria-hidden", String(!keepVisible));
+    };
+
+    await expect(center).toHaveAttribute(
+      "aria-hidden",
+      String(state === "paused hidden"),
+    );
+    await page.setViewportSize(landscape);
+    await expect(player).not.toHaveClass(/portrait-player/);
+    await expectOverlay();
+    if (state === "playing") {
+      await revealMobileControls(page);
+      await expect(center).toHaveAttribute("aria-hidden", "false");
+      await expect(player).toHaveClass(/controls-hidden/);
+    }
+    await page.setViewportSize(portrait);
+    await expect(player).toHaveClass(/portrait-player/);
+    await expect(player).not.toHaveClass(/controls-hidden/);
+    await expect(center).toHaveAttribute("aria-hidden", String(!keepVisible));
+
+    if (state === "playing") await revealMobileControls(page);
+    await page.getByRole("button", { name: "Enter fullscreen" }).tap();
+    await expect(page.locator(".player-shell:fullscreen")).toHaveCount(1);
+    await expectOverlay();
+    await page.setViewportSize(landscape);
+    if (state === "paused hidden") {
+      // System Back can leave fullscreen while the exit button is hidden.
+      await page.evaluate(() => document.exitFullscreen());
+    } else {
+      if (state === "playing") await revealMobileControls(page);
+      await page.getByRole("button", { name: "Exit fullscreen" }).tap();
+    }
+    await expect(page.locator(".player-shell:fullscreen")).toHaveCount(0);
+    await expectOverlay();
+    expect((await videoState(page)).paused).toBe(state !== "playing");
+  });
+}
 
 test("mobile pinch fills portrait, pans without seeking, and resets from the bottom controls", async ({
   page,
