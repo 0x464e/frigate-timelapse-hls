@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3](https://github.com/0x464e/frigate-timelapse-hls/compare/v0.4.2...v0.4.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* preserve mobile controls across landscape and fullscreen ([#14](https://github.com/0x464e/frigate-timelapse-hls/issues/14)) ([f62609b](https://github.com/0x464e/frigate-timelapse-hls/commit/f62609b8a2fc25da0e93bacee553b917fbf11672))
+
 ## [0.4.2](https://github.com/0x464e/frigate-timelapse-hls/compare/v0.4.1...v0.4.2) (2026-11-24)
 
 
