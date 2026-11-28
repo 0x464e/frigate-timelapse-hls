@@ -20,6 +20,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -91,7 +92,8 @@ export function Player({ library, day, date, now, onStart }: Props) {
   const [notice, setNotice] = useState("");
   const [posterFailed, setPosterFailed] = useState(false);
   const mobile = useMediaQuery("(pointer: coarse)");
-  const portrait = useMediaQuery("(orientation: portrait)");
+  const portrait =
+    useMediaQuery("(orientation: portrait)") && !(mobile && full);
   const zoom = useVideoZoom(mobile && started, stage, video);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -148,9 +150,33 @@ export function Player({ library, day, date, now, onStart }: Props) {
     if (desiredPlayback.current)
       idleTimer.current = setTimeout(() => setControls(false), delay);
   }, []);
-  useEffect(() => {
-    showControls();
-  }, [mobile, portrait, showControls]);
+  const hideControls = () => {
+    clearTimeout(idleTimer.current);
+    setControls(false);
+    setCenterRequested(false);
+  };
+  const updateControlsOnPlay = () => {
+    if (mobile && !portrait) {
+      hideControls();
+    } else {
+      setCenterRequested(false);
+      showControls(mobile ? 600 : 2800);
+    }
+  };
+  const updateControlsOnLayoutChange = useEffectEvent(() => {
+    if (!mobile || !started) return;
+    clearTimeout(tapTimer.current);
+    lastTap.current = null;
+    setSpeedOpen(false);
+    if (desiredPlayback.current || !controls || !centerRequested) {
+      hideControls();
+    } else {
+      showControls();
+    }
+  });
+  useLayoutEffect(() => {
+    updateControlsOnLayoutChange();
+  }, [mobile, portrait, full]);
   useLayoutEffect(() => {
     if (!mobile || !started || !shell.current) return;
     const root = shell.current;
@@ -188,20 +214,21 @@ export function Player({ library, day, date, now, onStart }: Props) {
     setStarted(true);
     setWaiting(true);
     setPaused(false);
-    showControls(mobile ? 600 : 2800);
+    updateControlsOnPlay();
   };
   const toggle = () => {
     const element = video.current;
     if (!element) return;
     if (!desiredPlayback.current || element.paused) {
       desiredPlayback.current = true;
+      updateControlsOnPlay();
       void element.play().catch(() => setPaused(true));
     } else {
       desiredPlayback.current = false;
       element.pause();
       setPaused(true);
+      showControls();
     }
-    showControls(mobile ? 600 : 2800);
   };
   const cancelBoost = useCallback(() => {
     clearTimeout(holdTimer.current);
@@ -516,11 +543,12 @@ export function Player({ library, day, date, now, onStart }: Props) {
         showControls();
         return;
       }
-      if (!portrait && !desiredPlayback.current) {
-        clearTimeout(idleTimer.current);
-        setControls((value) => !value);
-      } else showControls();
-      setCenterRequested(true);
+      if (controls) {
+        hideControls();
+      } else {
+        setCenterRequested(true);
+        showControls();
+      }
     };
     if (
       lastTap.current &&
@@ -564,16 +592,16 @@ export function Player({ library, day, date, now, onStart }: Props) {
         tabIndex={0}
         aria-label={`${library.camera} timelapse for ${date}`}
         onPointerDownCapture={(event) => {
+          const target = event.target as Element;
           if (
-            (event.target as HTMLElement).closest(
-              "button, a, input, [role='slider'], [role='dialog']",
-            )
+            target.closest("button, a, input, [role='slider'], [role='dialog']")
           ) {
             clearTimeout(tapTimer.current);
             lastTap.current = null;
+            // Fullscreen uses the controls' visibility before the button was tapped.
+            if (mobile && target.closest(".fullscreen-button")) return;
             showControls();
-            if (!(event.target as HTMLElement).closest(".center-play"))
-              setCenterRequested(false);
+            if (!target.closest(".center-play")) setCenterRequested(false);
           }
         }}
         onPointerMove={(event) => {
@@ -640,8 +668,7 @@ export function Player({ library, day, date, now, onStart }: Props) {
               onPlay={() => {
                 desiredPlayback.current = true;
                 setPaused(false);
-                setCenterRequested(false);
-                showControls(mobile ? 600 : 2800);
+                updateControlsOnPlay();
               }}
               onPause={() => {
                 // Native PiP/media-key pauses must remain pauses when new footage arrives.
@@ -929,7 +956,7 @@ export function Player({ library, day, date, now, onStart }: Props) {
                   </button>
                 )}
                 <button
-                  className="icon-button"
+                  className="icon-button fullscreen-button"
                   aria-label={full ? "Exit fullscreen" : "Enter fullscreen"}
                   title={full ? "Exit fullscreen" : "Enter fullscreen"}
                   onClick={() => void fullscreen()}
